@@ -38,6 +38,16 @@
     {
       "matches": ["https://grok.com/*"],
       "js": ["grok_content.js"]
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["gemini_page.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["gemini_content.js"]
     }
   ],
 
@@ -57,6 +67,10 @@
     {
       "resources": ["grok_content.css"],
       "matches": ["https://grok.com/*"]
+    },
+    {
+      "resources": ["gemini_content.css"],
+      "matches": ["https://gemini.google.com/*"]
     }
   ],
 
