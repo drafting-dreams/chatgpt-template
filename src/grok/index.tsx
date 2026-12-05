@@ -5,6 +5,7 @@ import React from 'react'
 import '../globals.css'
 
 const PENDING_KEY = 'chatgpt-template-pending-grok-v2'
+const PENDING_PATH_KEY = 'chatgpt-template-pending-grok-path'
 const PAGE_REQUEST = 'chatgpt-template-grok-request'
 const PAGE_RESULT = 'chatgpt-template-grok-result'
 
@@ -65,9 +66,21 @@ const composerHasValue = (value: string) => {
   return plain(editor.innerText).includes(snippet)
 }
 
-const messageVisible = (value: string) => {
+const contentArea = () => document.getElementById('grok-content-area')
+
+const youHeading = () =>
+  [...(contentArea()?.querySelectorAll('h1, h2, h3, h4, h5, h6') ?? [])].some(
+    (heading) => heading.textContent?.trim() === 'You',
+  )
+
+// The sidebar and the conversation we are leaving both contain earlier prompts.
+// Only a "You" message in the current content column counts as this prompt
+// already having been sent.
+const promptPosted = (value: string) => {
   const snippet = snippetOf(value)
-  return snippet.length > 0 && plain(document.body.innerText).includes(snippet)
+  const column = contentArea()
+  if (!snippet || !column || composerHasValue(value) || !youHeading()) return false
+  return plain(column.innerText).includes(snippet)
 }
 
 // Ask the page-world helper to drive ProseMirror. DOM events and data
@@ -148,24 +161,30 @@ const clickSend = (value: string) => {
   attempt()
 }
 
-// The route can flip to grok.com before the old transcript unmounts, and that
-// same navigation clears anything typed too early. Wait until the transcript
+// The route can flip to grok.com, or to a new /c/<id>, before the old transcript
+// unmounts, and that same navigation clears anything typed too early. Wait until
+// this document has left the conversation we started from and its "You" message
 // is gone, then put the text back if the fresh composer wipes it.
 const freshChatReady = (previousPath: string | null) => {
-  if (previousPath && (location.pathname === previousPath || /^\/c\//.test(location.pathname))) {
-    return false
-  }
+  if (previousPath && location.pathname === previousPath) return false
   if (!getEditor()) return false
-  return ![...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].some(
-    (heading) => heading.textContent?.trim() === 'You',
-  )
+  if (previousPath && youHeading()) return false
+  return true
+}
+
+const clearPending = () => {
+  sessionStorage.removeItem(PENDING_KEY)
+  sessionStorage.removeItem(PENDING_PATH_KEY)
 }
 
 const sendWhenReady = (value: string, previousPath: string | null) => {
   const started = Date.now()
+  let didSend = false
   const attempt = async () => {
-    if (messageVisible(value) && !composerHasValue(value)) {
-      sessionStorage.removeItem(PENDING_KEY)
+    if (didSend) return
+    // Restoring after a reload: the prompt is already in this chat.
+    if (!previousPath && promptPosted(value)) {
+      clearPending()
       return
     }
     const timedOut = Date.now() - started > 8000
@@ -183,7 +202,8 @@ const sendWhenReady = (value: string, previousPath: string | null) => {
       if (!timedOut) window.setTimeout(attempt, 150)
       return
     }
-    sessionStorage.removeItem(PENDING_KEY)
+    didSend = true
+    clearPending()
     clickSend(value)
   }
   void attempt()
@@ -197,8 +217,10 @@ const handleSubmit = (value: string) => {
     return
   }
 
-  // Survive a full navigation to grok.com if the button click reloads the page.
+  // Survive a full navigation if the button click reloads the page. A new chat
+  // can land on grok.com or on a different /c/<id>, so remember the path we left.
   sessionStorage.setItem(PENDING_KEY, value)
+  sessionStorage.setItem(PENDING_PATH_KEY, previousPath)
   const newChat = findNewChat()
   if (newChat) {
     press(newChat)
@@ -261,7 +283,8 @@ setTimeout(() => {
 
   sessionStorage.removeItem('chatgpt-template-pending-grok')
   const pending = sessionStorage.getItem(PENDING_KEY)
-  if (pending && !/^\/c\//.test(location.pathname)) {
+  const pendingPath = sessionStorage.getItem(PENDING_PATH_KEY)
+  if (pending && location.pathname !== pendingPath) {
     sendWhenReady(pending, null)
   }
 
